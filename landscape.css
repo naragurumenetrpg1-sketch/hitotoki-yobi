@@ -22,9 +22,10 @@
    広告バナーが出る端末では、ads.js が html に .ads-game を付け、
    body の高さを「画面 − セーフエリア下 − 広告(--ad-h)」に縮める。
    盤面の大きさもその高さを基準にしたいので、同じ式を変数にしておく。
-   広告を消す課金済みの端末では .ads-game が付かず、画面いっぱいになる。 */
+   広告を消す課金済みの端末では .ads-game が付かず、広告の分の枠がなくなる。 */
 :root {
-  --land-avail-h: 100dvh;
+  /* 広告なし：画面の高さから、ホームインジケータ(セーフエリア下)だけを引く */
+  --land-avail-h: calc(100dvh - env(safe-area-inset-bottom, 0px));
 }
 html.ads-game {
   --land-avail-h: calc(100dvh - env(safe-area-inset-bottom, 0px) - var(--ad-h, 60px));
@@ -520,15 +521,20 @@ html.ads-game {
 
   /* ---- ドット＆ボックス：左に操作とスコア、右に盤面 ----
      この画面は広告用の余白を自前（--ad-h）で確保しているので、それを基準にする。 */
+  /* 広告が出ている間だけ（html.ads-slot）枠を確保。購入して広告が消えたら 0 になり、画面いっぱいに使う */
+  body[data-game="dots_and_boxes"] { --db-ad: env(safe-area-inset-bottom, 0px); }
+  html.ads-slot body[data-game="dots_and_boxes"] { --db-ad: calc(var(--ad-h) + env(safe-area-inset-bottom, 0px)); }
+  html:not(.ads-slot) #adSlot { display: none; }
+  body[data-game="dots_and_boxes"] .menu-screen { padding-bottom: calc(var(--db-ad) + 8px); }
   body[data-game="dots_and_boxes"] #gameScreen:not(.hidden) {
-    --db-h: calc(100dvh - var(--ad-h) - 24px);
+    --db-h: calc(100dvh - var(--db-ad) - 24px);
     display: grid;
     grid-template-columns: 210px auto;
     grid-template-rows: auto 1fr;
     column-gap: 24px;
     justify-content: center;
     align-items: start;
-    height: calc(100dvh - var(--ad-h));
+    height: calc(100dvh - var(--db-ad));
     box-sizing: border-box;
     padding: 8px 18px 8px;
   }
