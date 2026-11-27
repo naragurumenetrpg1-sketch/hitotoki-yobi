@@ -1,0 +1,1468 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>五目並べ — 10×10 連珠盤</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Kaisei+Decol:wght@400;500;700&family=Zen+Kaku+Gothic+New:wght@400;500;700;900&display=swap');
+
+  :root{
+    /* ホーム／背景ボタンの上端。時計・バッテリー(画面上部の安全領域)の下に8px空けて置く。
+       安全領域が無い端末では、従来と同じ14pxのまま */
+    --game-btn-top: max(14px, calc(env(safe-area-inset-top) - 10px), min(env(safe-area-inset-top), 20px));
+    --frame-hi: #2a2a2a;
+    --frame-mid: #141414;
+    --frame-low: #030303;
+    --board-bg: #101010;
+    --grid-line: #4a4a4a;
+    --star: #6f6f6f;
+    --ivory-hi: #ffffff;
+    --ivory-mid: #f2efe6;
+    --ivory-low: #b8b3a4;
+    --ebony-hi: #4a4a4a;
+    --ebony-mid: #232323;
+    --ebony-low: #000000;
+    --silver: #cfcfcf;
+    --silver-dim: #6f6f6f;
+    --hairline: rgba(255,255,255,0.14);
+    --ivory-btn: #e6e4dc;
+    --ivory-btn-hover: #d4d2c8;
+    --accent-gold: #c9a54a;
+    --accent-gold-dim: rgba(201,165,74,0.16);
+  }
+
+  *{ box-sizing:border-box; }
+  .hidden{ display:none !important; }
+
+  html{ height:100%; overflow:hidden; touch-action: manipulation; }
+
+  .home-btn{
+    position: fixed;
+    top: var(--game-btn-top);
+    left: 14px;
+    z-index: 100;
+    font-family:'Zen Kaku Gothic New', sans-serif;
+    font-weight:700;
+    font-size:0.7rem;
+    letter-spacing:0.06em;
+    color: #fff;
+    background: rgba(255,255,255,0.14);
+    border: 1px solid rgba(255,255,255,0.4);
+    border-radius: 3px;
+    padding: 7px 12px;
+    text-decoration:none;
+    backdrop-filter: blur(4px);
+    transition: background .15s ease, color .15s ease, border-color .15s ease;
+  }
+  .home-btn:hover{ background: rgba(255,255,255,0.24); color:#fff; border-color:#fff; }
+
+  .bg-switch-btn{
+    position: fixed;
+    top: var(--game-btn-top);
+    right: 14px;
+    z-index: 100;
+    font-family:'Zen Kaku Gothic New', sans-serif;
+    font-weight:700;
+    font-size:0.7rem;
+    letter-spacing:0.06em;
+    color: #fff;
+    background: rgba(255,255,255,0.14);
+    border: 1px solid rgba(255,255,255,0.4);
+    border-radius: 3px;
+    padding: 7px 12px;
+    cursor:pointer;
+    backdrop-filter: blur(4px);
+    transition: background .15s ease, color .15s ease, border-color .15s ease;
+  }
+  .bg-switch-btn:hover{ background: rgba(255,255,255,0.24); border-color:#fff; }
+
+  .bg-switch-panel{
+    position: fixed;
+    top: calc(var(--game-btn-top) + 38px);
+    right: 14px;
+    z-index: 100;
+    display:flex;
+    align-items:center;
+    gap:8px;
+    padding: 8px 10px;
+    background: rgba(20,20,20,0.9);
+    border: 1px solid rgba(255,255,255,0.2);
+    border-radius: 8px;
+    backdrop-filter: blur(6px);
+    box-shadow: 0 8px 20px rgba(0,0,0,0.5);
+  }
+  .bg-swatch{
+    width:22px; height:22px;
+    border-radius:50%;
+    background: var(--sw, #0a0a0a);
+    border: 1px solid rgba(255,255,255,0.35);
+    cursor:pointer;
+    padding:0;
+    transition: transform .12s ease, border-color .12s ease, box-shadow .12s ease;
+  }
+  .bg-swatch:hover{ transform: scale(1.12); border-color:#fff; }
+  .bg-swatch.active{ border-color:#fff; box-shadow: 0 0 0 2px rgba(255,255,255,0.35); }
+
+  body{
+    margin:0;
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: manipulation;
+    -webkit-user-select: none;
+    user-select: none;
+    background:
+      radial-gradient(ellipse at 50% -10%, rgba(20,20,20,0.35) 0%, rgba(10,10,10,0.5) 55%, rgba(0,0,0,0.65) 100%),
+      url('assets/backgrounds/game-home-default.jpg') center/cover no-repeat fixed;
+    font-family:'Zen Kaku Gothic New', sans-serif;
+    color: var(--silver);
+    display:flex;
+    justify-content:center;
+    align-items:flex-start;
+    padding: max(6px, calc(env(safe-area-inset-top) - 10px), min(env(safe-area-inset-top), 20px)) max(10px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+
+  .app{
+    width:100%;
+    max-width: 560px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:8px;
+  }
+
+  header{ text-align:center; margin-top:50px; }
+  h1{
+    font-family:'Kaisei Decol', serif;
+    font-weight:700;
+    font-size: clamp(1.2rem, 5.5vw, 1.6rem);
+    letter-spacing: 0.06em;
+    margin:0;
+    color:#fff;
+    text-shadow: 0 2px 10px rgba(255,255,255,0.12);
+  }
+  h1 .small{
+    display:block;
+    font-size:0.54rem;
+    letter-spacing:0.36em;
+    font-weight:500;
+    color:var(--silver-dim);
+    margin-top:4px;
+    text-transform: uppercase;
+  }
+
+  /* --- setup screen (mode selection), same borderless style as the other games --- */
+  .setup-screen{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    width:100%;
+  }
+  .setup-card{
+    width:100%;
+    max-width: 380px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:16px;
+    margin-top: 20px;
+  }
+  .setup-mode-title{
+    font-family:'Kaisei Decol', serif;
+    font-weight:700;
+    font-size:1.1rem;
+    letter-spacing:0.12em;
+    color:#fff;
+  }
+  .setup-divider{
+    display:flex;
+    align-items:center;
+    gap:12px;
+    width:100%;
+    max-width: 260px;
+    margin: -4px 0 -4px;
+  }
+  .setup-divider .divider-line{
+    flex:1;
+    height:1px;
+    background: #fff;
+    opacity:0.7;
+  }
+  .setup-divider .divider-diamond{
+    width:9px;
+    height:9px;
+    border: 1.5px solid #fff;
+    transform: rotate(45deg);
+    flex-shrink:0;
+  }
+  .setup-section-label{
+    font-family:'Zen Kaku Gothic New', sans-serif;
+    font-size:0.66rem;
+    letter-spacing:0.2em;
+    color:var(--silver-dim);
+    align-self:center;
+    text-align:center;
+    margin-top:-6px;
+  }
+
+  /* --- mode-select: 2x2 grid of blocks (2人対戦 / CPU対戦 / 達人CPU / 空欄) --- */
+  .mode-grid{
+    display:grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    width:100%;
+  }
+  .mode-grid-btn{
+    position:relative;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:8px;
+    min-height: 113px;
+    padding: 18px 10px 14px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid var(--silver-dim);
+    border-radius: 6px;
+    cursor:pointer;
+    text-align:center;
+    transition: background .15s ease, border-color .15s ease;
+  }
+  .mode-grid-btn:hover{ background: rgba(255,255,255,0.07); border-color:#fff; }
+  .mode-grid-empty{
+    min-height: 113px;
+    visibility:hidden;
+  }
+  .mode-grid-icon{
+    position:relative;
+    width: 32px;
+    height: 32px;
+  }
+  .mode-grid-icon img{
+    position:absolute;
+    inset:0;
+    width:100%;
+    height:100%;
+    object-fit:contain;
+    transition: opacity .15s ease;
+  }
+  .mode-grid-icon .icon-active{ opacity:0; }
+  .mode-grid-btn.active .mode-grid-icon .icon-default{ opacity:0; }
+  .mode-grid-btn.active .mode-grid-icon .icon-active{ opacity:1; }
+  .mode-grid-title{
+    font-family:'Zen Kaku Gothic New', sans-serif;
+    font-weight:700;
+    font-size:0.82rem;
+    letter-spacing:0.06em;
+    color:#fff;
+  }
+  .mode-grid-desc{
+    font-family:'Zen Kaku Gothic New', sans-serif;
+    font-size:0.6rem;
+    letter-spacing:0.03em;
+    color: rgba(255,255,255,0.78);
+  }
+  .mode-grid-btn.active{
+    border-color: var(--accent-gold);
+    background: var(--accent-gold-dim);
+  }
+  .mode-grid-btn.active::after{
+    content:'✓';
+    position:absolute;
+    bottom:8px; right:8px;
+    width:18px; height:18px;
+    border-radius:50%;
+    background: var(--accent-gold);
+    color:#141414;
+    font-size:0.6rem;
+    font-weight:700;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+  }
+
+  .start-btn{
+    width:100%;
+    padding: 8px 16px;
+    font-size:0.8rem;
+    background: rgba(255,255,255,0.03);
+    color: var(--ivory-btn);
+    border-color: var(--ivory-btn);
+  }
+  .start-btn:hover{ background: rgba(255,255,255,0.08); border-color: var(--ivory-btn-hover); color: var(--ivory-btn-hover); }
+  .setup-rules-btn{
+    width: auto;
+    align-self: center;
+    background: transparent;
+    color: var(--silver);
+    border-color: var(--silver-dim);
+    margin-top: -6px;
+    padding: 8px 20px;
+    font-size:0.72rem;
+  }
+  .setup-rules-btn:hover{ background: rgba(255,255,255,0.06); border-color:#fff; }
+  /* 「遊び方」と「禁じ手」を横に並べる */
+  .setup-sub-row{
+    display:flex;
+    justify-content:center;
+    align-items:stretch;
+    gap:10px;
+    margin-top:-6px;
+  }
+  .setup-sub-row .setup-rules-btn{ margin-top:0; }
+  button.setup-forbidden-btn{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    padding: 8px 14px;
+    font-size:0.72rem;
+    color: var(--silver);
+    background: rgba(0,0,0,0.35);
+    border: 1px solid var(--silver-dim);
+  }
+  .forbidden-state{
+    font-size:0.62rem;
+    letter-spacing:0.08em;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--silver-dim);
+    color: var(--silver-dim);
+  }
+  button.setup-forbidden-btn.on{
+    border-color: var(--accent-gold);
+    background: var(--accent-gold-dim);
+    color: #fff;
+  }
+  button.setup-forbidden-btn.on .forbidden-state{
+    border-color: var(--accent-gold);
+    background: var(--accent-gold);
+    color:#141414;
+  }
+
+  .game-screen{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:8px;
+    width:100%;
+  }
+
+  .mode-toggle-row{ display:flex; gap:8px; }
+  #modeToggleRow{
+    flex-direction: column;
+    width:100%;
+  }
+  #modeToggleRow .mode-toggle-btn{
+    width:100%;
+    padding: 12px 16px;
+    font-size:0.78rem;
+  }
+  .mode-toggle-subrow{
+    display:flex;
+    gap:8px;
+    width:100%;
+  }
+  .mode-toggle-subrow .mode-toggle-btn{
+    width:auto;
+    flex:1;
+  }
+  .mode-toggle-btn{
+    font-family:'Zen Kaku Gothic New', sans-serif;
+    font-weight:700;
+    font-size:0.66rem;
+    letter-spacing:0.06em;
+    color: var(--silver);
+    background: rgba(0,0,0,0.35);
+    border: 1px solid var(--silver-dim);
+    border-radius:6px;
+    padding: 6px 12px;
+    cursor:pointer;
+    transition: all .15s ease;
+  }
+  .mode-toggle-btn.active{ background:rgba(255,255,255,0.03); color:var(--ivory-btn); border-color:var(--ivory-btn); }
+
+  .turn-wrap{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    min-height:34px;
+    border-top: 1px solid var(--hairline);
+    border-bottom: 1px solid var(--hairline);
+    padding: 5px 18px;
+  }
+  .turn-stone{
+    width:30px; height:30px;
+    border-radius:50%;
+    box-shadow: 0 2px 0 rgba(0,0,0,0.5), 0 5px 10px rgba(0,0,0,0.5), inset 0 3px 4px rgba(255,255,255,0.5), inset 0 -4px 6px rgba(0,0,0,0.25);
+    transition: background .2s ease;
+  }
+  .turn-stone.white{ background: radial-gradient(circle at 35% 30%, var(--ivory-hi), var(--ivory-mid) 55%, var(--ivory-low)); }
+  .turn-stone.black{ background: radial-gradient(circle at 35% 30%, var(--ebony-hi), var(--ebony-mid) 55%, var(--ebony-low)); box-shadow: 0 2px 0 rgba(0,0,0,0.5), 0 5px 10px rgba(0,0,0,0.5), inset 0 3px 4px rgba(255,255,255,0.15), inset 0 -4px 6px rgba(0,0,0,0.6), 0 0 0 1px var(--silver-dim); }
+  .turn-stone.pulse{ animation: pop .3s ease; }
+  @keyframes pop{
+    0%{ transform: scale(0.5); opacity:0.4; }
+    60%{ transform: scale(1.15); }
+    100%{ transform: scale(1); }
+  }
+  .turn-label{
+    font-family:'Kaisei Decol', serif;
+    font-weight:500;
+    font-size:1rem;
+    letter-spacing:0.08em;
+  }
+  .status-text{ font-size:0.7rem; color:var(--silver-dim); letter-spacing:0.06em; margin-top:2px; }
+  .status-text.warn{ color:#e6a9a9; }
+
+  .board-frame{
+    padding: 10px;
+    background: linear-gradient(160deg, var(--frame-hi), var(--frame-mid) 45%, var(--frame-low));
+    border-radius: 6px;
+    box-shadow:
+      0 18px 36px rgba(0,0,0,0.65),
+      inset 0 1px 0 rgba(255,255,255,0.14),
+      inset 0 0 0 1px rgba(255,255,255,0.05);
+  }
+
+  .board{
+    position:relative;
+    width: min(420px, 84vw);
+    height: min(420px, 84vw);
+    background: var(--board-bg);
+    border-radius: 3px;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,0.6);
+    box-sizing: border-box;
+    padding: 18px;
+    overflow:hidden;
+  }
+  .grid-lines{
+    position:absolute;
+    inset: 18px;
+    pointer-events:none;
+  }
+  .grid-line-h{
+    position:absolute;
+    left:0; width:100%; height:1px;
+    background: var(--grid-line);
+  }
+  .grid-line-v{
+    position:absolute;
+    top:0; height:100%; width:1px;
+    background: var(--grid-line);
+  }
+  .points-layer{
+    position:absolute;
+    inset: 18px;
+  }
+  .point{
+    position:absolute;
+    width: calc(100% / 9);
+    height: calc(100% / 9);
+    transform: translate(-50%,-50%);
+    cursor:pointer;
+  }
+  .point .star{
+    position:absolute;
+    top:50%; left:50%;
+    width:6px; height:6px;
+    border-radius:50%;
+    background: var(--star);
+    transform: translate(-50%,-50%);
+  }
+  .point .hover-dot{
+    position:absolute;
+    top:50%; left:50%;
+    width:60%; height:60%;
+    border-radius:50%;
+    background: rgba(255,255,255,0.16);
+    transform: translate(-50%,-50%);
+    opacity:0;
+    pointer-events:none;
+    transition: opacity .1s ease;
+  }
+  .point:hover .hover-dot{ opacity:1; }
+  .point.occupied:hover .hover-dot{ opacity:0; }
+
+  .stone{
+    position:absolute;
+    top:50%; left:50%;
+    width:82%; height:82%;
+    border-radius:50%;
+    transform: translate(-50%,-50%) scale(0.3);
+    animation: place .18s ease forwards;
+    pointer-events:none;
+    z-index:1;
+  }
+  .stone.white{
+    background: radial-gradient(circle at 35% 28%, var(--ivory-hi), var(--ivory-mid) 55%, var(--ivory-low));
+    box-shadow: 0 2px 0 rgba(0,0,0,0.4), 0 4px 6px rgba(0,0,0,0.5), inset 0 3px 4px rgba(255,255,255,0.7), inset 0 -3px 5px rgba(0,0,0,0.15);
+  }
+  .stone.black{
+    background: radial-gradient(circle at 35% 28%, var(--ebony-hi), var(--ebony-mid) 55%, var(--ebony-low));
+    box-shadow: 0 2px 0 rgba(0,0,0,0.5), 0 4px 6px rgba(0,0,0,0.6), inset 0 3px 4px rgba(255,255,255,0.16), inset 0 -3px 5px rgba(0,0,0,0.5), 0 0 0 1px var(--silver-dim);
+  }
+  .stone.win{ animation: place .18s ease forwards, glow 1.1s ease-in-out .2s infinite; }
+  @keyframes place{
+    to{ transform: translate(-50%,-50%) scale(1); }
+  }
+  @keyframes glow{
+    0%,100%{ box-shadow: 0 0 0 0 rgba(255,255,255,0.5); }
+    50%{ box-shadow: 0 0 12px 5px rgba(255,255,255,0.65); }
+  }
+
+  .controls{ display:flex; gap:12px; margin-top:0; }
+  button.main-btn{
+    font-family:'Zen Kaku Gothic New', sans-serif;
+    font-weight:700;
+    font-size:0.76rem;
+    letter-spacing:0.1em;
+    color:#fff;
+    background: transparent;
+    border: 1px solid var(--silver-dim);
+    border-radius:2px;
+    padding: 10px 20px;
+    cursor:pointer;
+    transition: background .15s ease, border-color .15s ease;
+  }
+  button.main-btn:hover{ background: rgba(255,255,255,0.06); border-color:#fff; }
+  button.main-btn:active{ transform: translateY(1px); }
+  button:focus-visible{ outline: 1px solid #fff; outline-offset: 3px; }
+
+  .howto-title{
+    font-family:'Kaisei Decol', serif;
+    font-weight:700;
+    font-size: 1.05rem;
+    letter-spacing:0.06em;
+    color: #fff;
+    margin: 0 0 16px;
+    text-align:center;
+  }
+  .howto-list{
+    margin:0 0 20px;
+    padding:0;
+    list-style:none;
+    display:flex;
+    flex-direction:column;
+    gap:12px;
+  }
+  .howto-list li{
+    font-size:0.78rem;
+    line-height:1.7;
+    color: #cfcfcf;
+    letter-spacing:0.02em;
+    padding-left:1.1em;
+    position:relative;
+  }
+  .howto-list li::before{
+    content:'・';
+    position:absolute;
+    left:0;
+    color:#fff;
+  }
+  /* 遊び方が長くなっても、画面からはみ出さないようにする */
+  #howToPlayModal .modal-box{ max-height: calc(100vh - 48px); max-height: calc(100dvh - 48px); overflow-y:auto; }
+  .howto-list li.howto-sub{ padding-left:2.1em; font-size:0.74rem; }
+  .howto-list li.howto-sub::before{ content:'◦'; left:1em; }
+  .howto-close-btn{
+    width:100%;
+    padding: 11px 10px;
+  }
+
+  /* 決着後は、盤面を隠さず、手番表示の欄に結果と「次の対局へ」を出す（重力四目並べと同じ） */
+  .turn-info{ min-width:0; }
+  button.again-inline{
+    margin-left:auto;
+    flex-shrink:0;
+    padding: 7px 12px;
+    font-size:0.66rem;
+    white-space:nowrap;
+  }
+
+  /* --- modal overlay (confirm), same as the other games --- */
+  .modal-overlay{
+    position:fixed;
+    inset:0;
+    z-index:300;
+    background: rgba(0,0,0,0.62);
+    backdrop-filter: blur(2px);
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    padding: 20px;
+  }
+  .modal-overlay.hidden{ display:none; }
+  .modal-box{
+    position:relative;
+    width:100%;
+    max-width: 360px;
+    background: linear-gradient(160deg, #202020, #141414 45%, #030303);
+    border: 1px solid var(--hairline);
+    border-radius: 8px;
+    padding: 24px 22px;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+    animation: modalPop 0.22s cubic-bezier(.2,.8,.3,1);
+  }
+  @keyframes modalPop{
+    0%{ transform: scale(0.85); opacity:0; }
+    100%{ transform: scale(1); opacity:1; }
+  }
+  .confirm-box{ text-align:center; }
+  .confirm-text{
+    font-family:'Kaisei Decol', serif;
+    font-size:0.95rem;
+    color:#fff;
+    letter-spacing:0.04em;
+    line-height:1.7;
+    margin-bottom:20px;
+  }
+  .confirm-actions{ display:flex; gap:10px; }
+  .confirm-actions .main-btn{ flex:1; padding:11px 10px; }
+  .confirm-ok{ background:#fff; color:#141414; border-color:#fff; }
+  .confirm-ok:hover{ background:#eee; border-color:#eee; }
+</style>
+</head>
+<body>
+<button type="button" class="home-btn" id="homeBtn" aria-label="ホームへ戻る">← ホーム</button>
+<button id="bgSwitchBtn" class="bg-switch-btn" aria-label="背景色を変更">背景</button>
+<div id="bgSwitchPanel" class="bg-switch-panel hidden">
+  <button class="bg-swatch active" data-grad="IMAGE" style="--sw:#1a130d; background-image:url('assets/backgrounds/game-home-default.jpg'); background-size:cover; background-position:center;" aria-label="フォト"></button>
+  <button class="bg-swatch" data-grad="#1c1c1c 0%, #0a0a0a 55%, #000000 100%" style="--sw:#0a0a0a" aria-label="クラシック"></button>
+  <button class="bg-swatch" data-grad="#4a4a4a 0%, #3a3a3a 55%, #262626 100%" style="--sw:#3c3c3c" aria-label="ホワイトグレー"></button>
+  <button class="bg-swatch" data-grad="#3a4238 0%, #2c332c 55%, #1c211c 100%" style="--sw:#2c332c" aria-label="グリーングレー"></button>
+  <button class="bg-swatch" data-grad="#3d2a2e 0%, #2f2024 55%, #1f1519 100%" style="--sw:#33262a" aria-label="ワインレッドグレー"></button>
+  <button class="bg-swatch" data-grad="#232323 0%, #181818 55%, #0d0d0d 100%" style="--sw:#161616" aria-label="ブラックグレー"></button>
+</div>
+
+<div class="app">
+
+  <header>
+    <h1>五目並べ<span class="small">GOMOKU · 10 × 10</span></h1>
+  </header>
+
+  <div id="setupScreen" class="setup-screen">
+    <div class="setup-card">
+      <div class="setup-divider">
+        <span class="divider-line"></span>
+        <span class="divider-diamond"></span>
+        <span class="divider-line"></span>
+      </div>
+      <div class="setup-mode-title">対戦モード</div>
+      <div class="setup-section-label">どの相手と対局しますか？</div>
+      <div class="mode-grid" id="modeToggleRow">
+        <button class="mode-grid-btn active" id="modeTwoPlayerBtn">
+          <span class="mode-grid-icon">
+            <img class="icon-default" src="assets/icons/mode-icon-2p-white.png" alt="">
+            <img class="icon-active" src="assets/icons/mode-icon-2p-active.png" alt="">
+          </span>
+          <span class="mode-grid-title">2人対戦</span>
+          <span class="mode-grid-desc">友達と対局する</span>
+        </button>
+        <button class="mode-grid-btn" id="modeCPUBtn">
+          <span class="mode-grid-icon">
+            <img class="icon-default" src="assets/icons/mode-icon-cpu-white.png" alt="">
+            <img class="icon-active" src="assets/icons/mode-icon-cpu-active.png" alt="">
+          </span>
+          <span class="mode-grid-title">CPU対戦</span>
+          <span class="mode-grid-desc">標準のAIと対局する</span>
+        </button>
+        <button class="mode-grid-btn" id="modeCPUMasterBtn">
+          <span class="mode-grid-icon">
+            <img class="icon-default" src="assets/icons/mode-icon-master-white.png" alt="">
+            <img class="icon-active" src="assets/icons/mode-icon-master-active.png" alt="">
+          </span>
+          <span class="mode-grid-title">達人CPU</span>
+          <span class="mode-grid-desc">強いAIと対局する</span>
+        </button>
+        <div class="mode-grid-empty" aria-hidden="true"></div>
+      </div>
+      <div class="mode-toggle-row" id="sideToggleRow">
+        <button class="mode-toggle-btn active" id="sideFirstBtn">先手（黒）で対戦</button>
+        <button class="mode-toggle-btn" id="sideSecondBtn">後手（白）で対戦</button>
+      </div>
+      <button id="startGameBtn" class="main-btn start-btn">はじめる</button>
+      <div class="setup-sub-row">
+        <button id="rulesBtn" class="main-btn setup-rules-btn">遊び方</button>
+        <button id="forbiddenBtn" class="main-btn setup-forbidden-btn" aria-pressed="false">
+          <span class="forbidden-label">禁じ手</span>
+          <span id="forbiddenState" class="forbidden-state">OFF</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="gameScreen" class="game-screen hidden">
+
+    <div class="turn-wrap">
+      <div id="turnStone" class="turn-stone black"></div>
+      <div class="turn-info">
+        <div id="turnLabel" class="turn-label">黒 の番</div>
+        <div id="statusText" class="status-text">マスを選んで石を置いてください</div>
+      </div>
+      <button id="againBtn" class="main-btn again-inline hidden">次の対局へ</button>
+    </div>
+
+    <div class="board-frame">
+      <div id="board" class="board"></div>
+    </div>
+
+  </div>
+
+</div>
+
+<div id="howToPlayModal" class="modal-overlay hidden">
+  <div class="modal-box">
+    <div class="howto-title">遊び方</div>
+    <ul class="howto-list">
+      <li>10×10の盤に、黒と白が交互に石を置いていきます。先手は黒、後手は白です。</li>
+      <li>縦・横・斜め、いずれかの向きで5つ以上石を並べたら勝利です。</li>
+      <li>一度置いた石は動かせません。</li>
+      <li>全マスが埋まって誰も揃わなければ引き分けです。</li>
+      <li>「CPU対戦」「達人CPU」では、先手（黒）か後手（白）を選べます。1人でも遊べます。</li>
+      <li>「禁じ手」をONにすると、先手の黒だけに、次の3つの禁じ手が加わります。禁じ手になる場所には、石を置けません。白には、禁じ手はありません。</li>
+      <li class="howto-sub"><strong>三三（さんさん）</strong>：一手で、「活三」（両端が空いていて、次に四や五を作れる、生きた3つの並び）が、同時に2つ以上できる形。</li>
+      <li class="howto-sub"><strong>四四（よんよん）</strong>：一手で、「四」（次に5つ目が並ぶ形）が、同時に2つ以上できる形。</li>
+      <li class="howto-sub"><strong>長連（ちょうれん）</strong>：黒の石が、縦・横・斜めに、6つ以上つながる形。</li>
+      <li>禁じ手がONのとき、黒は、ちょうど5つ並べたときだけ勝ちです（6つ以上は長連になります）。5つ並ぶ手は、三三・四四に当たっても、勝ちになります。</li>
+    </ul>
+    <button id="howToPlayCloseBtn" class="main-btn howto-close-btn">閉じる</button>
+  </div>
+</div>
+
+<div id="confirmModal" class="modal-overlay hidden">
+  <div class="modal-box confirm-box">
+    <div class="confirm-text">このゲームは終了しますか？</div>
+    <div class="confirm-actions">
+      <button id="confirmCancelBtn" class="main-btn">キャンセル</button>
+      <button id="confirmOkBtn" class="main-btn confirm-ok">終了する</button>
+    </div>
+  </div>
+</div>
+
+<script src="se-player.js"></script>
+<script>
+(function(){
+  const SIZE = 10;
+  const WIN_LEN = 5;
+  const STAR_POINTS = [[2,2],[2,7],[7,2],[7,7]];
+
+  let grid, turn, gameOver, filledCount;
+  let lastResult = null; // { winner: 'white'|'black'|null, draw: boolean } | null
+  let gameStartedAt = null;
+  let vsCPU = false;
+  let cpuDifficulty = 'normal';
+  let humanSide = 'black'; // 先手は黒
+  let forbiddenEnabled = false; // 禁じ手（黒のみ）：三三・四四・長連
+  let flashTimer = null;
+  const DIRS4 = [[0,1],[1,0],[1,1],[1,-1]];
+
+  // ================= 禁じ手（黒のみ）: 三三・四四・長連 =================
+  // 黒が(r,c)に石を置いたとき、禁じ手になるかを判定する。
+  // 返り値: null（禁じ手ではない）| '三三' | '四四' | '長連'
+  //  ・ちょうど5つ並ぶ手は、三三・四四に当たっても勝ち（禁じ手にしない）
+  //  ・6つ以上つながる手（長連）は、常に禁じ手
+  //  ・「活三」は、それを活四にする場所が、すでに禁じ手なら、活三とは数えない（再帰で判定）
+  const FB_MAX_DEPTH = 3;
+
+  function inBoard(r,c){ return r>=0 && r<SIZE && c>=0 && c<SIZE; }
+
+  // (r,c)を通る方向(dr,dc)の線を、端から端までの配列にする（v: 'black'|'white'|null）。idxは(r,c)の位置。
+  function getLine(r, c, dr, dc){
+    let sr=r, sc=c;
+    while(inBoard(sr-dr, sc-dc)){ sr-=dr; sc-=dc; }
+    const cells = [];
+    let idx = -1;
+    let rr=sr, cc=sc;
+    while(inBoard(rr,cc)){
+      if(rr===r && cc===c) idx = cells.length;
+      cells.push({ r:rr, c:cc, v:grid[rr][cc] });
+      rr+=dr; cc+=dc;
+    }
+    return { cells, idx };
+  }
+  function isBlackAt(cells, i){ return i>=0 && i<cells.length && cells[i].v === 'black'; }
+  function isEmptyAt(cells, i){ return i>=0 && i<cells.length && cells[i].v === null; }
+
+  // cells[i]を含む、黒の連続の長さ
+  function blackRunLength(cells, i){
+    if(!isBlackAt(cells, i)) return 0;
+    let a=i, b=i;
+    while(isBlackAt(cells, a-1)) a--;
+    while(isBlackAt(cells, b+1)) b++;
+    return b-a+1;
+  }
+
+  // この線にある「四」（あと1つでちょうど5つになる形）のうち、idxの石を含むものを、重複なく数える。
+  // 同じ4つの石に対して、両端どちらでも5つになる活四は、1つの四として数える。
+  function fourSetsThrough(cells, idx){
+    const sets = new Set();
+    for(let e=0; e<cells.length; e++){
+      if(!isEmptyAt(cells, e)) continue;
+      cells[e].v = 'black';
+      if(blackRunLength(cells, e) === 5){
+        let a=e, b=e;
+        while(isBlackAt(cells, a-1)) a--;
+        while(isBlackAt(cells, b+1)) b++;
+        const stones = [];
+        for(let k=a; k<=b; k++){ if(k !== e) stones.push(k); }
+        if(stones.includes(idx)) sets.add(stones.join(','));
+      }
+      cells[e].v = null;
+    }
+    return sets;
+  }
+
+  // 両端が空いた、ちょうど4連の黒（活四）があり、idxの石と、新しく置いた石(eIdx)の両方が、そこに含まれるか。
+  // （eIdxを含めるのは、もともとある活四を、新しい活三と数えないため）
+  // 両端に置いた時に、ちょうど5つ（6つ以上でなく）になることも条件。
+  function hasOpenFourThrough(cells, idx, eIdx){
+    for(let a=0; a+3<cells.length; a++){
+      if(!(isBlackAt(cells,a) && isBlackAt(cells,a+1) && isBlackAt(cells,a+2) && isBlackAt(cells,a+3))) continue;
+      if(isBlackAt(cells,a-1) || isBlackAt(cells,a+4)) continue;
+      if(!(isEmptyAt(cells,a-1) && isEmptyAt(cells,a+4))) continue;
+      if(isBlackAt(cells,a-2) || isBlackAt(cells,a+5)) continue;
+      if(idx >= a && idx <= a+3 && eIdx >= a && eIdx <= a+3) return true;
+    }
+    return false;
+  }
+
+  // この線に、idxの石を含む「活三」があるか。
+  function hasLiveThreeThrough(cells, idx, depth){
+    for(let e=0; e<cells.length; e++){
+      if(!isEmptyAt(cells, e)) continue;
+      cells[e].v = 'black';
+      let ok = hasOpenFourThrough(cells, idx, e);
+      if(ok && depth < FB_MAX_DEPTH){
+        // 活四にするための石(e)が、それ自体で禁じ手なら、本物の活三ではない
+        const er = cells[e].r, ec = cells[e].c;
+        grid[er][ec] = 'black';
+        const foul = foulAt(er, ec, depth+1);
+        grid[er][ec] = null;
+        if(foul) ok = false;
+      }
+      cells[e].v = null;
+      if(ok) return true;
+    }
+    return false;
+  }
+
+  // 黒の石が(r,c)にすでに置かれている前提で、禁じ手かどうかを返す
+  function foulAt(r, c, depth){
+    const lines = [];
+    let fiveExact = false, overline = false;
+    for(const [dr,dc] of DIRS4){
+      const line = getLine(r, c, dr, dc);
+      const len = blackRunLength(line.cells, line.idx);
+      if(len >= 6) overline = true;
+      if(len === 5) fiveExact = true;
+      lines.push(line);
+    }
+    if(overline) return '長連';
+    if(fiveExact) return null;
+    let fours = 0;
+    for(const line of lines){ fours += fourSetsThrough(line.cells, line.idx).size; }
+    if(fours >= 2) return '四四';
+    let threes = 0;
+    for(const line of lines){ if(hasLiveThreeThrough(line.cells, line.idx, depth)) threes++; }
+    if(threes >= 2) return '三三';
+    return null;
+  }
+
+  function forbiddenReason(r, c){
+    if(!inBoard(r,c) || grid[r][c]) return null;
+    grid[r][c] = 'black';
+    try{ return foulAt(r, c, 0); }
+    finally{ grid[r][c] = null; }
+  }
+  // ================= /禁じ手 =================
+
+  // ================= 効果音（SE）: se-player.js（他ゲームと共通）を使用 =================
+  function sePlay(name){
+    if(window.sePlayer) window.sePlayer.play(name);
+  }
+  function attachClickSE(ids){
+    ids.forEach(id => {
+      const elm = document.getElementById(id);
+      if(elm) elm.addEventListener('click', () => sePlay('click'));
+    });
+  }
+  // ================= /効果音（SE） =================
+
+  function opponentOf(player){ return player === 'white' ? 'black' : 'white'; }
+  function cpuSide(){ return vsCPU ? opponentOf(humanSide) : null; }
+
+  function wouldWin(r, c, player){
+    // 禁じ手がONのとき、禁じ手になる黒の手は、勝ちにならない
+    if(player === 'black' && forbiddenEnabled && forbiddenReason(r, c)) return false;
+    grid[r][c] = player;
+    const result = checkWin(r, c, player);
+    grid[r][c] = null;
+    return !!result;
+  }
+
+  function generateCandidates(){
+    const seen = new Set();
+    const list = [];
+    let anyStone = false;
+    for(let r=0;r<SIZE;r++){
+      for(let c=0;c<SIZE;c++){
+        if(!grid[r][c]) continue;
+        anyStone = true;
+        for(let dr=-2; dr<=2; dr++){
+          for(let dc=-2; dc<=2; dc++){
+            const nr=r+dr, nc=c+dc;
+            if(nr<0||nr>=SIZE||nc<0||nc>=SIZE) continue;
+            if(grid[nr][nc]) continue;
+            const key = nr+'_'+nc;
+            if(!seen.has(key)){ seen.add(key); list.push([nr,nc]); }
+          }
+        }
+      }
+    }
+    if(!anyStone){
+      const mid = Math.floor(SIZE/2);
+      return [[mid, mid]];
+    }
+    return list;
+  }
+
+  function evaluateDirectionScore(r, c, dr, dc, player){
+    let nr = r+dr, nc = c+dc, fwd = 0;
+    while(nr>=0 && nr<SIZE && nc>=0 && nc<SIZE && grid[nr][nc] === player){ fwd++; nr+=dr; nc+=dc; }
+    const fwdOpen = nr>=0 && nr<SIZE && nc>=0 && nc<SIZE && grid[nr][nc] === null;
+
+    let pr = r-dr, pc = c-dc, back = 0;
+    while(pr>=0 && pr<SIZE && pc>=0 && pc<SIZE && grid[pr][pc] === player){ back++; pr-=dr; pc-=dc; }
+    const backOpen = pr>=0 && pr<SIZE && pc>=0 && pc<SIZE && grid[pr][pc] === null;
+
+    const count = 1 + fwd + back;
+    const openEnds = (fwdOpen?1:0) + (backOpen?1:0);
+    const needed = WIN_LEN - count; // 勝利まであと何個必要か（0以下＝揃った）
+
+    if(needed <= 0) return 1000000;
+    if(needed === 1) return openEnds === 2 ? 500000 : (openEnds === 1 ? 10000 : 0);
+    if(needed === 2) return openEnds === 2 ? 5000 : (openEnds === 1 ? 200 : 0);
+    if(needed === 3) return openEnds === 2 ? 100 : (openEnds === 1 ? 15 : 0);
+    return openEnds === 2 ? 5 : 1;
+  }
+
+  function evaluatePlacement(r, c, player){
+    let total = 0;
+    for(const [dr,dc] of DIRS4){ total += evaluateDirectionScore(r, c, dr, dc, player); }
+    return total;
+  }
+
+  function forcingThreatCount(r, c, player){
+    let count = 0;
+    for(const [dr,dc] of DIRS4){
+      if(evaluateDirectionScore(r, c, dr, dc, player) >= 5000) count++;
+    }
+    return count;
+  }
+
+  function scoreMove(r, c){
+    const offense = evaluatePlacement(r, c, cpuSide());
+    const defense = evaluatePlacement(r, c, humanSide);
+    return offense + defense * 0.9;
+  }
+
+  function cpuChooseMove(){
+    let candidates = generateCandidates();
+
+    // CPUが黒で禁じ手がONのとき、禁じ手になる場所は選ばない
+    if(forbiddenEnabled && cpuSide() === 'black'){
+      candidates = candidates.filter(([r,c]) => !forbiddenReason(r,c));
+      if(candidates.length === 0){
+        for(let r=0;r<SIZE;r++){
+          for(let c=0;c<SIZE;c++){
+            if(!grid[r][c] && !forbiddenReason(r,c)) candidates.push([r,c]);
+          }
+        }
+      }
+      if(candidates.length === 0) return null;
+    }
+
+    for(const [r,c] of candidates){
+      if(wouldWin(r, c, cpuSide())) return [r,c];
+    }
+    for(const [r,c] of candidates){
+      if(wouldWin(r, c, humanSide)) return [r,c];
+    }
+
+    if(cpuDifficulty === 'master'){
+      // 自分が一手で二重脅威(ダブルスリー・ダブルフォーなど)を作れるなら、ほぼ勝ち確定なので即実行
+      for(const [r,c] of candidates){
+        if(forcingThreatCount(r, c, cpuSide()) >= 2) return [r,c];
+      }
+      // 相手が次に二重脅威を作れる急所があれば、先に埋めて封じる
+      for(const [r,c] of candidates){
+        if(forcingThreatCount(r, c, humanSide) >= 2) return [r,c];
+      }
+    }
+
+    const scored = candidates.map(([r,c]) => ({ r, c, score: scoreMove(r,c) }));
+    scored.sort((a,b) => b.score - a.score);
+
+    if(cpuDifficulty !== 'master' || scored.length <= 1){
+      return [scored[0].r, scored[0].c];
+    }
+
+    const topN = scored.slice(0, Math.min(10, scored.length));
+    let best = topN[0], bestNet = -Infinity;
+    for(const cand of topN){
+      grid[cand.r][cand.c] = cpuSide();
+
+      const oppCandidates = generateCandidates();
+      const oppScored = oppCandidates.map(([r2,c2]) => ({ r:r2, c:c2, score: scoreMove2(r2,c2) }));
+      oppScored.sort((a,b) => b.score - a.score);
+      const oppTop = oppScored.slice(0, Math.min(5, oppScored.length));
+
+      let worstForUs = Infinity;
+      for(const opp of oppTop){
+        grid[opp.r][opp.c] = humanSide;
+        const ourCandidates2 = generateCandidates();
+        let ourBest2 = 0;
+        for(const [r3,c3] of ourCandidates2){
+          const s3 = scoreMove(r3, c3);
+          if(s3 > ourBest2) ourBest2 = s3;
+        }
+        grid[opp.r][opp.c] = null;
+        const netForThisOpp = cand.score - opp.score * 0.9 + ourBest2 * 0.5;
+        if(netForThisOpp < worstForUs) worstForUs = netForThisOpp;
+      }
+
+      grid[cand.r][cand.c] = null;
+      if(worstForUs > bestNet){ bestNet = worstForUs; best = cand; }
+    }
+    return [best.r, best.c];
+  }
+
+  function scoreMove2(r, c){
+    const offense = evaluatePlacement(r, c, humanSide);
+    const defense = evaluatePlacement(r, c, cpuSide());
+    return offense + defense * 0.9;
+  }
+
+  function cpuTakeTurn(){
+    if(gameOver || !vsCPU || turn !== cpuSide()) return;
+    const mv = cpuChooseMove();
+    if(!mv) return;
+    const [r,c] = mv;
+    placeStone(r,c);
+  }
+
+  function resetAll(){
+    grid = Array.from({length:SIZE}, () => Array(SIZE).fill(null));
+    turn = 'black'; // 先手は黒
+    gameOver = false;
+    filledCount = 0;
+    gameStartedAt = Date.now();
+    lastResult = null;
+    renderBoard();
+    updateTurnUI(false);
+  }
+
+  function renderBoard(){
+    const boardEl = document.getElementById('board');
+    boardEl.innerHTML = '';
+
+    const gridLines = document.createElement('div');
+    gridLines.className = 'grid-lines';
+    for(let i=0;i<SIZE;i++){
+      const pct = (i / (SIZE - 1)) * 100;
+      const hLine = document.createElement('div');
+      hLine.className = 'grid-line-h';
+      hLine.style.top = pct + '%';
+      gridLines.appendChild(hLine);
+      const vLine = document.createElement('div');
+      vLine.className = 'grid-line-v';
+      vLine.style.left = pct + '%';
+      gridLines.appendChild(vLine);
+    }
+    boardEl.appendChild(gridLines);
+
+    const pointsLayer = document.createElement('div');
+    pointsLayer.className = 'points-layer';
+    pointsLayer.id = 'pointsLayer';
+    for(let r=0;r<SIZE;r++){
+      for(let c=0;c<SIZE;c++){
+        const point = document.createElement('div');
+        point.className = 'point';
+        point.style.left = ((c / (SIZE - 1)) * 100) + '%';
+        point.style.top = ((r / (SIZE - 1)) * 100) + '%';
+        if(STAR_POINTS.some(([sr,sc]) => sr===r && sc===c)){
+          const star = document.createElement('div');
+          star.className = 'star';
+          point.appendChild(star);
+        }
+        const hoverDot = document.createElement('div');
+        hoverDot.className = 'hover-dot';
+        point.appendChild(hoverDot);
+        point.addEventListener('click', () => {
+          if(vsCPU && turn === cpuSide()) return;
+          placeStone(r,c);
+        });
+        pointsLayer.appendChild(point);
+      }
+    }
+    boardEl.appendChild(pointsLayer);
+  }
+
+  function updateTurnUI(pulse){
+    const stone = document.getElementById('turnStone');
+    const label = document.getElementById('turnLabel');
+    const statusText = document.getElementById('statusText');
+    const againBtn = document.getElementById('againBtn');
+
+    // 決着後：盤面はそのまま見えるようにして、手番欄に結果と「次の対局へ」を出す
+    if(gameOver && lastResult){
+      if(lastResult.draw){
+        label.textContent = '引き分け';
+        statusText.textContent = '盤面が埋まりました';
+      } else {
+        stone.className = 'turn-stone ' + lastResult.winner;
+        label.textContent = (lastResult.winner === 'white' ? '白' : '黒') + 'の勝ち！';
+        statusText.textContent = (lastResult.reason === 'nomove') ? '黒は打てる場所がありません' : (WIN_LEN + 'つ並びました');
+      }
+      againBtn.classList.remove('hidden');
+      return;
+    }
+
+    againBtn.classList.add('hidden');
+    stone.className = 'turn-stone ' + turn + (pulse ? ' pulse' : '');
+    if(pulse){ void stone.offsetWidth; stone.classList.add('pulse'); }
+    label.textContent = (turn === 'white' ? '白' : '黒') + ' の番';
+    const isCpuTurn = vsCPU && turn === cpuSide();
+    if(isCpuTurn){
+      statusText.textContent = (cpuDifficulty === 'master' ? '達人CPU' : 'CPU') + 'が考え中…';
+    } else {
+      statusText.textContent = (forbiddenEnabled && turn === 'black') ? 'マスを選んでください（禁じ手あり）' : 'マスを選んで石を置いてください';
+    }
+    statusText.classList.remove('warn');
+
+    if(!isCpuTurn) return;
+    setTimeout(cpuTakeTurn, 500);
+  }
+
+  // 禁じ手の場所に置こうとしたとき、理由を、手番欄に短く表示する
+  function flashForbidden(reason){
+    const statusText = document.getElementById('statusText');
+    statusText.textContent = '禁じ手です（' + reason + '）';
+    statusText.classList.add('warn');
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => {
+      if(gameOver) return;
+      statusText.classList.remove('warn');
+      statusText.textContent = (forbiddenEnabled && turn === 'black') ? 'マスを選んでください（禁じ手あり）' : 'マスを選んで石を置いてください';
+    }, 1800);
+  }
+
+  // 禁じ手がONで、黒の番に、黒が打てる場所が1つも残っていなければ、白の勝ち
+  function checkBlackStalemate(){
+    if(!forbiddenEnabled || turn !== 'black') return false;
+    if(SIZE*SIZE - filledCount > 12) return false; // 盤がほぼ埋まるまでは、起こらない
+    for(let r=0;r<SIZE;r++){
+      for(let c=0;c<SIZE;c++){
+        if(!grid[r][c] && !forbiddenReason(r,c)) return false;
+      }
+    }
+    gameOver = true;
+    showWinner('white', false);
+    lastResult.reason = 'nomove';
+    updateTurnUI(false);
+    return true;
+  }
+
+  function placeStone(r,c){
+    if(gameOver || grid[r][c]) return false;
+    if(forbiddenEnabled && turn === 'black'){
+      const reason = forbiddenReason(r, c);
+      if(reason){
+        if(!(vsCPU && turn === cpuSide())) flashForbidden(reason);
+        return false;
+      }
+    }
+    grid[r][c] = turn;
+    filledCount++;
+
+    const points = document.getElementById('pointsLayer').children;
+    const point = points[r * SIZE + c];
+    point.classList.add('occupied');
+    const stoneEl = document.createElement('div');
+    stoneEl.className = 'stone ' + turn;
+    point.appendChild(stoneEl);
+    sePlay('move');
+
+    const win = checkWin(r,c,turn);
+    if(win){
+      win.forEach(([wr,wc]) => {
+        const p = points[wr * SIZE + wc];
+        const s = p.querySelector('.stone');
+        if(s) s.classList.add('win');
+      });
+      gameOver = true;
+      showWinner(turn, false);
+      updateTurnUI(false);
+      return true;
+    }
+
+    if(filledCount >= SIZE*SIZE){
+      gameOver = true;
+      showWinner(null, true);
+      updateTurnUI(false);
+      return true;
+    }
+
+    turn = turn === 'white' ? 'black' : 'white';
+    if(checkBlackStalemate()) return true;
+    updateTurnUI(true);
+    return true;
+  }
+
+  function checkWin(r, c, player){
+    const dirs = [
+      [[0,1],[0,-1]],
+      [[1,0],[-1,0]],
+      [[1,1],[-1,-1]],
+      [[1,-1],[-1,1]],
+    ];
+    for(const pair of dirs){
+      let line = [[r,c]];
+      for(const [dr,dc] of pair){
+        let nr=r+dr, nc=c+dc;
+        while(nr>=0 && nr<SIZE && nc>=0 && nc<SIZE && grid[nr][nc] === player){
+          line.push([nr,nc]);
+          nr+=dr; nc+=dc;
+        }
+      }
+      if(line.length >= WIN_LEN) return line;
+    }
+    return null;
+  }
+
+  function showWinner(winner, draw){
+    // 結果は updateTurnUI が手番欄に表示する（全画面の表示は出さない）
+    lastResult = draw ? { winner: null, draw: true } : { winner: winner, draw: false };
+    if(draw){
+      sePlay('draw');
+    } else {
+      if(vsCPU && winner !== humanSide){ sePlay('lose'); } else { sePlay('win'); }
+    }
+
+    if(window.hitotokiStats){
+      window.hitotokiStats.recordGameEnd('gomoku', '五目並べ', {
+        vsCPU: vsCPU,
+        cpuLevel: vsCPU ? cpuDifficulty : null,
+        won: vsCPU && !draw ? (winner === humanSide) : undefined,
+        durationSec: gameStartedAt ? Math.round((Date.now() - gameStartedAt) / 1000) : null,
+      });
+    }
+  }
+
+  // --- setup screen: pick the mode, commit with はじめる ---
+  let setupVsCPU = false;
+  let setupCpuDifficulty = 'normal';
+  let setupHumanSide = 'black'; // 先手（黒）
+  function loadForbiddenPref(){
+    try{ return localStorage.getItem('pref_gomoku_forbidden') === 'on'; }catch(e){ return false; }
+  }
+  function saveForbiddenPref(on){
+    try{ localStorage.setItem('pref_gomoku_forbidden', on ? 'on' : 'off'); }catch(e){}
+  }
+  let setupForbidden = loadForbiddenPref();
+
+  function updateSetupUI(){
+    document.getElementById('modeTwoPlayerBtn').classList.toggle('active', !setupVsCPU);
+    document.getElementById('modeCPUBtn').classList.toggle('active', setupVsCPU && setupCpuDifficulty === 'normal');
+    document.getElementById('modeCPUMasterBtn').classList.toggle('active', setupVsCPU && setupCpuDifficulty === 'master');
+    document.getElementById('sideFirstBtn').classList.toggle('active', setupHumanSide === 'black');
+    document.getElementById('sideSecondBtn').classList.toggle('active', setupHumanSide === 'white');
+    const fbBtn = document.getElementById('forbiddenBtn');
+    fbBtn.classList.toggle('on', setupForbidden);
+    fbBtn.setAttribute('aria-pressed', setupForbidden ? 'true' : 'false');
+    document.getElementById('forbiddenState').textContent = setupForbidden ? 'ON' : 'OFF';
+  }
+
+  document.getElementById('modeTwoPlayerBtn').addEventListener('click', () => {
+    setupVsCPU = false;
+    setupCpuDifficulty = 'normal';
+    updateSetupUI();
+  });
+  document.getElementById('modeCPUBtn').addEventListener('click', () => {
+    setupVsCPU = true;
+    setupCpuDifficulty = 'normal';
+    updateSetupUI();
+  });
+  document.getElementById('modeCPUMasterBtn').addEventListener('click', () => {
+    setupVsCPU = true;
+    setupCpuDifficulty = 'master';
+    updateSetupUI();
+  });
+  document.getElementById('sideFirstBtn').addEventListener('click', () => {
+    setupHumanSide = 'black'; // 先手は黒
+    updateSetupUI();
+  });
+  document.getElementById('sideSecondBtn').addEventListener('click', () => {
+    setupHumanSide = 'white'; // 後手は白
+    updateSetupUI();
+  });
+  document.getElementById('forbiddenBtn').addEventListener('click', () => {
+    setupForbidden = !setupForbidden;
+    updateSetupUI();
+  });
+
+  // 起動時に、記憶している設定（禁じ手のON/OFFなど）を、画面の表示へ反映する
+  updateSetupUI();
+
+  function openSetupScreen(){
+    setupVsCPU = vsCPU;
+    setupCpuDifficulty = cpuDifficulty;
+    setupHumanSide = humanSide;
+    setupForbidden = forbiddenEnabled;
+    updateSetupUI();
+    document.getElementById('gameScreen').classList.add('hidden');
+    document.getElementById('setupScreen').classList.remove('hidden');
+    document.getElementById('bgSwitchBtn').classList.remove('hidden');
+  }
+
+  document.getElementById('startGameBtn').addEventListener('click', () => {
+    vsCPU = setupVsCPU;
+    cpuDifficulty = setupCpuDifficulty;
+    humanSide = setupHumanSide;
+    forbiddenEnabled = setupForbidden;
+    saveForbiddenPref(forbiddenEnabled);
+    document.getElementById('setupScreen').classList.add('hidden');
+    document.getElementById('gameScreen').classList.remove('hidden');
+    document.getElementById('bgSwitchBtn').classList.add('hidden');
+    document.getElementById('bgSwitchPanel').classList.add('hidden');
+    document.getElementById('howToPlayModal').classList.add('hidden');
+    resetAll();
+  });
+
+  // --- confirm-before-interrupting-the-game modal, shared by はじめから／モード変更／ホーム ---
+  const confirmModal = document.getElementById('confirmModal');
+  let pendingConfirmAction = null;
+
+  function hasProgress(){
+    return !gameOver && filledCount > 0;
+  }
+
+  function runOrConfirm(action){
+    if(hasProgress()){
+      pendingConfirmAction = action;
+      confirmModal.classList.remove('hidden');
+    } else {
+      action();
+    }
+  }
+
+  document.getElementById('confirmOkBtn').addEventListener('click', () => {
+    confirmModal.classList.add('hidden');
+    const action = pendingConfirmAction;
+    pendingConfirmAction = null;
+    if(action) action();
+  });
+  document.getElementById('confirmCancelBtn').addEventListener('click', () => {
+    confirmModal.classList.add('hidden');
+    pendingConfirmAction = null;
+  });
+  confirmModal.addEventListener('click', (e) => {
+    if(e.target === confirmModal){ confirmModal.classList.add('hidden'); pendingConfirmAction = null; }
+  });
+
+  document.getElementById('againBtn').addEventListener('click', resetAll);
+  const howToPlayModal = document.getElementById('howToPlayModal');
+  document.getElementById('rulesBtn').addEventListener('click', () => {
+    howToPlayModal.classList.remove('hidden');
+  });
+  document.getElementById('howToPlayCloseBtn').addEventListener('click', () => {
+    howToPlayModal.classList.add('hidden');
+  });
+  howToPlayModal.addEventListener('click', (e) => {
+    if(e.target === howToPlayModal){ howToPlayModal.classList.add('hidden'); }
+  });
+
+  document.getElementById('homeBtn').addEventListener('click', () => {
+    const onSetupScreen = !document.getElementById('setupScreen').classList.contains('hidden');
+    if(onSetupScreen){
+      window.location.href = 'index.html';
+      return;
+    }
+    runOrConfirm(openSetupScreen);
+  });
+
+  // --- user-selectable background color switch ---
+  // ホーム画面（⚙→ゲーム→背景）と同じ localStorage キーを共有し、
+  // どちらで選んでも全ページに反映されるようにしている
+  (function(){
+    const BG_STORAGE_KEY = 'pref_bg_gradient';
+    const btn = document.getElementById('bgSwitchBtn');
+    const panel = document.getElementById('bgSwitchPanel');
+    const swatches = document.querySelectorAll('.bg-swatch[data-grad]');
+
+    function applyBg(gradStops){
+      if(gradStops === 'IMAGE'){
+        document.body.style.background =
+          "radial-gradient(ellipse at 50% -10%, rgba(20,20,20,0.35) 0%, rgba(10,10,10,0.5) 55%, rgba(0,0,0,0.65) 100%), url('assets/backgrounds/game-home-default.jpg') center/cover no-repeat fixed";
+      } else {
+        document.body.style.background = 'radial-gradient(ellipse at 50% -10%, ' + gradStops + ')';
+      }
+    }
+
+    function setActiveSwatch(gradStops){
+      swatches.forEach(s => s.classList.toggle('active', s.getAttribute('data-grad') === gradStops));
+    }
+
+    let savedGrad = null;
+    try{ savedGrad = localStorage.getItem(BG_STORAGE_KEY); }catch(e){}
+    if(savedGrad){
+      applyBg(savedGrad);
+      setActiveSwatch(savedGrad);
+    }
+
+    btn.addEventListener('click', () => {
+      panel.classList.toggle('hidden');
+    });
+
+    swatches.forEach(sw => {
+      sw.addEventListener('click', () => {
+        const grad = sw.getAttribute('data-grad');
+        applyBg(grad);
+        setActiveSwatch(grad);
+        try{ localStorage.setItem(BG_STORAGE_KEY, grad); }catch(e){}
+        panel.classList.add('hidden');
+        sePlay('click');
+      });
+    });
+
+    document.addEventListener('click', (e) => {
+      if(!panel.classList.contains('hidden') && !panel.contains(e.target) && e.target !== btn){
+        panel.classList.add('hidden');
+      }
+    });
+  })();
+
+  // --- 主要なUIボタンに軽いクリック音を付与 ---
+  attachClickSE([
+    'homeBtn', 'bgSwitchBtn',
+    'modeTwoPlayerBtn', 'modeCPUBtn', 'modeCPUMasterBtn',
+    'sideFirstBtn', 'sideSecondBtn', 'forbiddenBtn', 'startGameBtn', 'rulesBtn',
+    'againBtn', 'howToPlayCloseBtn', 'confirmOkBtn', 'confirmCancelBtn',
+  ]);
+
+  // モード選択画面のどのボタンを最初に押しても、その瞬間にBGMが鳴り始めるようにする
+  ['modeTwoPlayerBtn','modeCPUBtn','modeCPUMasterBtn','sideFirstBtn','sideSecondBtn','forbiddenBtn','startGameBtn'].forEach(id => {
+    const el = document.getElementById(id);
+    if(el) el.addEventListener('click', () => { if(window.hitotokiBGM) window.hitotokiBGM.play(); });
+  });
+})();
+</script>
+<script src="timer-watcher.js"></script>
+<script src="capacitor-bridge.js"></script>
+<script src="purchases.js"></script>
+<script src="bgm-player.js?v=2"></script>
+<script src="push-notifications.js"></script>
+<script src="ads.js"></script>
+<script src="stats-tracker.js"></script>
+</body>
+</html>

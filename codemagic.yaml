@@ -1,0 +1,305 @@
+workflows:
+  ios-simulator-test:
+    name: iOS Simulator Build (署名なし・動作確認用)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      # Appetize.io(ブラウザでシミュレーター確認)を使う場合だけ、先にCodemagicの画面で
+      # 変数グループ「appetize_credentials」(APPETIZE_API_TOKEN / APPETIZE_APP_PUBLIC_KEY)を
+      # 作ってから、下の2行と、このワークフロー末尾の publishing のコメントを外す。
+      # ※ 未登録のまま参照すると「references to unknown variable group(s)」エラーで、
+      #    ファイル全体がビルドできなくなる。
+      # groups:
+      #   - appetize_credentials
+      node: v22.11.0
+      vars:
+        XCODE_PROJECT: "App.xcodeproj"
+        XCODE_SCHEME: "App"
+    scripts:
+      - name: npmで必要な部品をインストール
+        script: |
+          npm install
+      - name: Capacitorのbridgeをビルド & wwwを最新化
+        script: |
+          npm run sync
+      - name: iOSプロジェクトを生成(まだ無ければ) / ネイティブ依存を同期
+        script: |
+          if [ ! -d "ios" ]; then
+            npx cap add ios
+          else
+            # cap copy ではなく cap sync にする。
+            # cap copy はwwwの中身をコピーするだけで、package.jsonに
+            # 追加したネイティブプラグイン(RevenueCat等)のCocoaPodsが
+            # 更新されない。cap sync は copy + pod install 相当を行う。
+            npx cap sync ios
+          fi
+      - name: 最低対応iOSバージョンを15.0に引き上げ(OneSignal対応)
+        script: |
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 14.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/App/App.xcodeproj/project.pbxproj
+          # OneSignalプラグインの旧版(1.1.x)は Package.swift で「iOS 14以上」と宣言しているが、
+          # 本体のOneSignalはiOS 15以上が必要でビルドが失敗する。宣言を15に書き換える。
+          # (1.2.0以降は修正済みで、その場合は何も変わらない)
+          ONESIGNAL_PKG=node_modules/@onesignal/capacitor-plugin/Package.swift
+          if [ -f "$ONESIGNAL_PKG" ]; then
+            sed -i '' 's/\.iOS(\.v14)/.iOS(.v15)/' "$ONESIGNAL_PKG"
+            grep -n "platforms" "$ONESIGNAL_PKG" || true
+          fi
+      - name: Info.plistに広告設定を追加(毎回自動生成されるため)
+        script: |
+          PLIST=ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :GADApplicationIdentifier string ca-app-pub-4044413836429156~5152450361" "$PLIST" || \
+          /usr/libexec/PlistBuddy -c "Set :GADApplicationIdentifier ca-app-pub-4044413836429156~5152450361" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSUserTrackingUsageDescription string 'あなたに合った広告を表示するために、この許可が使用されます。'" "$PLIST" || \
+          /usr/libexec/PlistBuddy -c "Set :NSUserTrackingUsageDescription 'あなたに合った広告を表示するために、この許可が使用されます。'" "$PLIST"
+      - name: シミュレーター用にビルド(署名不要)
+        script: |
+          cd ios/App
+          # RevenueCat/AdMobなどCocoaPods製プラグインを使っているので、
+          # .xcodeproj単体ではなく、podが統合された .xcworkspace を
+          # ビルド対象にする(-projectのままだとPodが正しくリンクされない)
+          if [ -d "$XCODE_SCHEME.xcworkspace" ]; then
+            xcodebuild -workspace "$XCODE_SCHEME.xcworkspace" \
+              -scheme $XCODE_SCHEME \
+              -sdk iphonesimulator \
+              -configuration Debug \
+              -derivedDataPath build \
+              IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+              build
+          else
+            xcodebuild -project $XCODE_PROJECT \
+              -scheme $XCODE_SCHEME \
+              -sdk iphonesimulator \
+              -configuration Debug \
+              -derivedDataPath build \
+              IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+              build
+          fi
+    artifacts:
+      - ios/App/build/**/*.app
+    # --- Appetize.io へのアップロード(ブラウザでシミュレーター確認用) ---
+    # 使う場合は、上の groups のコメントを外し、下のコメントも外す。
+    # 事前準備(手動・1回だけ):
+    #   1. https://appetize.io/upload でこのビルドの.appを手動で1回アップロードし、
+    #      発行される公開キー(publicKey)を控える
+    #   2. https://appetize.io/account でAPIトークンを発行
+    #   3. Codemagicの環境変数に APPETIZE_API_TOKEN / APPETIZE_APP_PUBLIC_KEY を
+    #      グループ名 appetize_credentials として登録(Secret扱いで)
+    # publishing:
+    #   scripts:
+    #     - name: Appetize.ioにアップロード(ブラウザでシミュレーター確認用)
+    #       script: |
+    #         cd ios/App/build/Build/Products/Debug-iphonesimulator
+    #         zip -r app.zip "$XCODE_SCHEME.app"
+    #         curl --location --request POST "https://$APPETIZE_API_TOKEN@api.appetize.io/v1/apps/$APPETIZE_APP_PUBLIC_KEY" \
+    #           --form "file=@app.zip"
+
+  # =====================================================================
+  # App Store / TestFlight 用（署名あり）
+  # 使い方: Codemagicで「ios-release」を選んでビルドを開始する(手動実行のみ)。
+  # 事前準備(1回だけ):
+  #   Codemagic > Teams > Integrations > App Store Connect で、
+  #   App Store ConnectのAPIキー(Issuer ID / Key ID / .p8)を、
+  #   下の integrations に書いた名前「hitotoki_asc」で登録しておく。
+  # =====================================================================
+  ios-release:
+    name: iOS Release (TestFlight用・署名あり)
+    max_build_duration: 90
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: hitotoki_asc
+    environment:
+      node: v22.11.0
+      xcode: latest # 2026年4月28日以降はXcode 26以降(iOS 26 SDK)でのビルドが必須
+      # Codemagicの画面(アプリの Environment variables)で作る変数グループ「code-signing」。
+      # 中に CERTIFICATE_PRIVATE_KEY(証明書の秘密鍵)を、Secure にして入れておく。
+      groups:
+        - code-signing
+      vars:
+        BUNDLE_ID: "com.hitotoki.boardgames"
+        XCODE_WORKSPACE: "ios/App/App.xcworkspace"
+        XCODE_PROJECT: "ios/App/App.xcodeproj"
+        XCODE_SCHEME: "App"
+    scripts:
+      - name: npmで必要な部品をインストール
+        script: |
+          npm install
+      - name: Capacitorのbridgeをビルド & wwwを最新化
+        script: |
+          npm run sync
+      - name: iOSプロジェクトを生成(まだ無ければ) / ネイティブ依存を同期
+        script: |
+          if [ ! -d "ios" ]; then
+            npx cap add ios
+          else
+            npx cap sync ios
+          fi
+      - name: アプリバージョンを1.1に設定
+        script: |
+          PBX=ios/App/App.xcodeproj/project.pbxproj
+          sed -i '' 's/MARKETING_VERSION = [^;]*;/MARKETING_VERSION = 1.1;/g' "$PBX"
+          grep -n "MARKETING_VERSION" "$PBX"
+          if ! grep -q "MARKETING_VERSION = 1.1;" "$PBX"; then
+            echo "❌ MARKETING_VERSION を1.1に設定できませんでした。"
+            exit 1
+          fi
+      - name: 最低対応iOSバージョンを15.0に引き上げ(OneSignal対応)
+        script: |
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 14.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/App/App.xcodeproj/project.pbxproj
+          # OneSignalプラグインの旧版(1.1.x)は Package.swift で「iOS 14以上」と宣言しているが、
+          # 本体のOneSignalはiOS 15以上が必要でビルドが失敗する。宣言を15に書き換える。
+          # (1.2.0以降は修正済みで、その場合は何も変わらない)
+          ONESIGNAL_PKG=node_modules/@onesignal/capacitor-plugin/Package.swift
+          if [ -f "$ONESIGNAL_PKG" ]; then
+            sed -i '' 's/\.iOS(\.v14)/.iOS(.v15)/' "$ONESIGNAL_PKG"
+            grep -n "platforms" "$ONESIGNAL_PKG" || true
+          fi
+      - name: iPhone専用にする(iPad非対応。iPadのスクリーンショットが不要になる)
+        script: |
+          PBX=ios/App/App.xcodeproj/project.pbxproj
+          # Capacitor標準は「1,2」(iPhoneとiPad)。「1」(iPhoneのみ)に書き換える。
+          sed -i '' -E 's/TARGETED_DEVICE_FAMILY = "?1,2"?;/TARGETED_DEVICE_FAMILY = 1;/g' "$PBX"
+          grep -n "TARGETED_DEVICE_FAMILY" "$PBX" || true
+          # 書き換えに失敗してiPad対応のまま提出してしまうのを防ぐ
+          if grep -qE 'TARGETED_DEVICE_FAMILY = "?[0-9]*,2"?;|TARGETED_DEVICE_FAMILY = 2;' "$PBX"; then
+            echo "❌ iPad対応の設定が残っています。上の grep の結果を確認してください。"
+            exit 1
+          fi
+          if ! grep -q "TARGETED_DEVICE_FAMILY = 1;" "$PBX"; then
+            echo "❌ iPhone専用の設定(TARGETED_DEVICE_FAMILY = 1)が見つかりません。"
+            exit 1
+          fi
+          echo "✅ iPhone専用に設定しました"
+      - name: Info.plistに広告・暗号化・日本語ローカライズ設定を追加(毎回自動生成されるため)
+        script: |
+          PLIST=ios/App/App/Info.plist
+          # App Storeの対応言語に日本語を登録
+          if ! /usr/libexec/PlistBuddy -c "Print :CFBundleLocalizations" "$PLIST" >/dev/null 2>&1; then
+            /usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations array" "$PLIST"
+          fi
+          if ! /usr/libexec/PlistBuddy -c "Print :CFBundleLocalizations" "$PLIST" | grep -q 'ja'; then
+            /usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:0 string ja" "$PLIST"
+          fi
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDevelopmentRegion ja" "$PLIST" 2>/dev/null || \
+          /usr/libexec/PlistBuddy -c "Add :CFBundleDevelopmentRegion string ja" "$PLIST"
+          echo "日本語ローカライズ設定:"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleLocalizations" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleDevelopmentRegion" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :GADApplicationIdentifier string ca-app-pub-4044413836429156~5152450361" "$PLIST" || \
+          /usr/libexec/PlistBuddy -c "Set :GADApplicationIdentifier ca-app-pub-4044413836429156~5152450361" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSUserTrackingUsageDescription string 'あなたに合った広告を表示するために、この許可が使用されます。'" "$PLIST" || \
+          /usr/libexec/PlistBuddy -c "Set :NSUserTrackingUsageDescription 'あなたに合った広告を表示するために、この許可が使用されます。'" "$PLIST"
+          # 輸出コンプライアンス(暗号化)の質問を毎回聞かれないようにする(標準的なHTTPS通信のみ)
+          /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$PLIST" || \
+          /usr/libexec/PlistBuddy -c "Set :ITSAppUsesNonExemptEncryption false" "$PLIST"
+      - name: Push通知の権限を追加(Push Notifications と Background Modes > Remote notifications。毎回自動生成されるため)
+        script: |
+          APP_DIR=ios/App/App
+          PBX=ios/App/App.xcodeproj/project.pbxproj
+          PLIST=$APP_DIR/Info.plist
+          ENT=$APP_DIR/App.entitlements
+
+          # 1) entitlementsファイルを作る(本番(TestFlight/App Store)向けは production)
+          printf '%s\n' \
+            '<?xml version="1.0" encoding="UTF-8"?>' \
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+            '<plist version="1.0">' \
+            '<dict>' \
+            '	<key>aps-environment</key>' \
+            '	<string>production</string>' \
+            '</dict>' \
+            '</plist>' > "$ENT"
+          /usr/libexec/PlistBuddy -c "Print" "$ENT"
+
+          # 2) Xcodeプロジェクトに、そのentitlementsを使うよう設定する(Debug/Releaseの両方)
+          if ! grep -q "CODE_SIGN_ENTITLEMENTS" "$PBX"; then
+            perl -pi -e 's/^(\s+)(ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;)/$1$2\n$1CODE_SIGN_ENTITLEMENTS = App\/App.entitlements;/' "$PBX"
+          fi
+          grep -n "CODE_SIGN_ENTITLEMENTS" "$PBX" || true
+          if ! grep -q "CODE_SIGN_ENTITLEMENTS = App/App.entitlements;" "$PBX"; then
+            echo "❌ entitlementsの設定を追加できませんでした。上の grep の結果を確認してください。"
+            exit 1
+          fi
+
+          # 3) Background Modes > Remote notifications
+          /usr/libexec/PlistBuddy -c "Delete :UIBackgroundModes" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string remote-notification" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Print :UIBackgroundModes" "$PLIST"
+          echo "✅ Push通知の権限を追加しました"
+      - name: アプリアイコンを差し替え(1024x1024・透明なしのPNG。毎回自動生成されるため)
+        script: |
+          # アイコン画像は、リポジトリの resources/AppIcon-1024.png に置く。
+          # App Storeの条件: 1024x1024 / 透明(アルファ)なし / 角丸なし(角丸はAppleが自動でかける)
+          ICON_SRC="resources/AppIcon-1024.png"
+          ICON_DST="ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png"
+          if [ ! -f "$ICON_SRC" ]; then
+            echo "⚠️ $ICON_SRC がありません。Capacitor標準のアイコンのままビルドします。"
+            echo "   App Storeに提出する前に、resources フォルダにアイコンを置いてください。"
+          else
+            W=$(sips -g pixelWidth "$ICON_SRC" | awk '/pixelWidth/{print $2}')
+            H=$(sips -g pixelHeight "$ICON_SRC" | awk '/pixelHeight/{print $2}')
+            A=$(sips -g hasAlpha "$ICON_SRC" | awk '/hasAlpha/{print $2}')
+            echo "アイコン画像: ${W}x${H} / 透明チャンネル: ${A}"
+            if [ "$W" != "1024" ] || [ "$H" != "1024" ]; then
+              echo "❌ アイコンは 1024x1024 のPNGにしてください(今: ${W}x${H})"
+              exit 1
+            fi
+            if [ "$A" = "yes" ]; then
+              echo "❌ アイコンに透明(アルファ)チャンネルがあります。App Storeは受け付けません。"
+              echo "   背景を塗りつぶして、透明なしで書き出してください。"
+              exit 1
+            fi
+            cp "$ICON_SRC" "$ICON_DST"
+            echo "✅ アプリアイコンを差し替えました: $ICON_DST"
+          fi
+      - name: ビルド番号をCodemagicの連番に設定(TestFlightは毎回増える番号が必要)
+        script: |
+          sed -i '' "s/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = $BUILD_NUMBER;/g" ios/App/App.xcodeproj/project.pbxproj
+      - name: 証明書の秘密鍵が読み込めているか確認(中身は表示しません)
+        script: |
+          if [ -z "$CERTIFICATE_PRIVATE_KEY" ]; then
+            echo "❌ CERTIFICATE_PRIVATE_KEY が空です。Codemagicの Environment variables で、"
+            echo "   名前・グループ名(code-signing)・保存の有無を確認してください。"
+            exit 1
+          fi
+          echo "✅ CERTIFICATE_PRIVATE_KEY を読み込めました(文字数: ${#CERTIFICATE_PRIVATE_KEY})"
+          case "$CERTIFICATE_PRIVATE_KEY" in
+            *"BEGIN RSA PRIVATE KEY"*) echo "✅ 形式OK(RSA PRIVATE KEY)";;
+            *) echo "⚠️ 先頭が「-----BEGIN RSA PRIVATE KEY-----」ではありません。コピーし直してください。";;
+          esac
+      - name: 署名用のキーチェーンを準備
+        script: |
+          keychain initialize
+      - name: 証明書とプロビジョニングプロファイルをAppleから取得(無ければ自動で作成)
+        script: |
+          app-store-connect fetch-signing-files "$BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --create
+      - name: 取得した証明書をキーチェーンに追加
+        script: |
+          keychain add-certificates
+      - name: 署名設定をXcodeプロジェクトに反映
+        script: |
+          xcode-project use-profiles
+      - name: 署名つきの.ipaをビルド
+        script: |
+          # Capacitor 8 は CocoaPods ではなく Swift Package Manager を使うため、
+          # .xcworkspace が無い場合は .xcodeproj を直接ビルドする。
+          if [ -d "$XCODE_WORKSPACE" ]; then
+            xcode-project build-ipa \
+              --workspace "$XCODE_WORKSPACE" \
+              --scheme "$XCODE_SCHEME"
+          else
+            xcode-project build-ipa \
+              --project "$XCODE_PROJECT" \
+              --scheme "$XCODE_SCHEME"
+          fi
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+    publishing:
+      app_store_connect:
+        auth: integration
+        # false: TestFlightにアップロードするだけ(自分たち=内部テスターは審査なしで使える)。
+        # true にすると外部テスター向けのベータ審査まで自動で提出する。
+        submit_to_testflight: false
